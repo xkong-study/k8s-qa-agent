@@ -1,20 +1,25 @@
 """K8s 运维知识库问答 Agent"""
 
 import os
+import time
 from pathlib import Path
 from typing import List, Dict
 import anthropic
 from vector_store import SimpleVectorStore
+from metrics import AgentMetrics
+
+REFUSED_MARKER = "文档中未找到相关信息"
 
 
 class K8sQAAgent:
     """K8s 运维问答 Agent - 使用 Claude API"""
 
-    def __init__(self, api_key: str = None, index_path: str = None):
+    def __init__(self, api_key: str = None, index_path: str = None, metrics: AgentMetrics = None):
         self.api_key = api_key or os.getenv("ANTHROPIC_API_KEY")
         self.client = anthropic.Anthropic(api_key=self.api_key)
         self.vector_store = SimpleVectorStore(index_path)
         self.model = "claude-3-5-sonnet-20241022"
+        self.metrics = metrics
 
     def initialize_index(self, doc_dir: str):
         """从目录初始化文档索引"""
@@ -46,8 +51,15 @@ class K8sQAAgent:
 
     def query(self, question: str, verbose: bool = False) -> Dict:
         """查询问答"""
+        start = time.perf_counter()
+
         # 检索相关文档
+        retrieval_start = time.perf_counter()
         context = self._build_context(question, k=3)
+        retrieval_cost = time.perf_counter() - retrieval_start
+
+        if self.metrics:
+            self.metrics.retrieval_duration.observe(retrieval_cost)
 
         if verbose:
             print(f"\n📚 检索到的相关文档:\n{context[:300]}...\n")
@@ -75,20 +87,40 @@ class K8sQAAgent:
 如果文档中没有相关内容，请说"文档中未找到相关信息"。"""
 
         # 调用 Claude API
-        response = self.client.messages.create(
-            model=self.model,
-            max_tokens=2048,
-            system=system_prompt,
-            messages=[{"role": "user", "content": user_message}],
-        )
+        llm_start = time.perf_counter()
+        try:
+            response = self.client.messages.create(
+                model=self.model,
+                max_tokens=2048,
+                system=system_prompt,
+                messages=[{"role": "user", "content": user_message}],
+            )
+        except Exception:
+            if self.metrics:
+                self.metrics.queries_total.labels(outcome="error").inc()
+            raise
+        llm_cost = time.perf_counter() - llm_start
 
         answer = response.content[0].text
+        outcome = "refused" if REFUSED_MARKER in answer else "answered"
+        retrieved = len(self.vector_store.search(question))
+
+        if self.metrics:
+            self.metrics.llm_duration.observe(llm_cost)
+            self.metrics.retrieved_docs.observe(retrieved)
+            self.metrics.record_query(
+                elapsed=time.perf_counter() - start,
+                input_tokens=response.usage.input_tokens,
+                output_tokens=response.usage.output_tokens,
+                outcome=outcome,
+            )
 
         return {
             "question": question,
             "answer": answer,
-            "retrieved_docs": len(self.vector_store.search(question)),
+            "retrieved_docs": retrieved,
             "model": self.model,
+            "outcome": outcome,
             "usage": {
                 "input_tokens": response.usage.input_tokens,
                 "output_tokens": response.usage.output_tokens,
@@ -125,8 +157,14 @@ def main():
     """主程序"""
     import sys
 
+    metrics_port = os.getenv("K8S_AGENT_METRICS_PORT")
+    metrics = None
+    if metrics_port:
+        metrics = AgentMetrics(int(metrics_port))
+        print(f"📊 Prometheus /metrics 已启动: :{metrics_port}")
+
     # 初始化 Agent
-    agent = K8sQAAgent()
+    agent = K8sQAAgent(metrics=metrics)
 
     # 初始化文档索引
     doc_dir = "./data/docs"

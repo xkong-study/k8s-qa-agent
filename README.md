@@ -4,11 +4,12 @@
 
 ## 📋 特性
 
-- **72 篇官方 K8s 文档** - 涵盖集群管理、kubeadm、Dockershim 迁移、网络策略等
+- **77 篇官方 K8s 文档 + Prometheus 运维文档** - 涵盖集群管理、kubeadm、Dockershim 迁移、网络策略、Prometheus 监控
 - **本地向量检索** - 基于 TF-IDF 的无需 API key 的本地索引
 - **Claude AI 精准回答** - 基于检索文档的准确、结构化回答
 - **交互式 CLI** - 实时问答，支持单句查询或对话模式
 - **离线可用** - 索引本地存储，网络故障时仍可查询
+- **Prometheus 监控** - 内置 /metrics 端点，暴露查询耗时、token 消耗、成本、拒答率等指标
 
 ## 🚀 快速开始
 
@@ -95,7 +96,13 @@ k8s-qa-agent/
 │       └── index.json
 ├── src/
 │   ├── k8s_agent.py        # Agent 主程序
-│   └── vector_store.py     # 本地向量存储模块
+│   ├── vector_store.py     # 本地向量存储模块
+│   └── metrics.py          # Prometheus 指标（/metrics 端点）
+├── deploy/                 # Prometheus 监控栈 K8s 部署清单
+│   ├── prometheus.yml      # 抓取配置（node-exporter / kube-state-metrics / agent）
+│   ├── prometheus.yaml     # Prometheus Deployment + Service + ConfigMap
+│   ├── node-exporter.yaml  # 节点指标采集 DaemonSet
+│   └── kube-state-metrics.yaml  # K8s 对象状态指标
 └── tests/                   # 测试脚本
 ```
 
@@ -117,7 +124,7 @@ k8s-qa-agent/
 
 ## 📊 文档覆盖范围
 
-已索引 72 篇 K8s 官方中文文档，覆盖以下主题：
+已索引 77 篇文档，覆盖以下主题：
 
 - **集群管理**
   - kubeadm 集群初始化和管理
@@ -128,6 +135,13 @@ k8s-qa-agent/
   - Dockershim 迁移
   - CNI 插件错误排查
   - DNS 问题调试
+
+- **监控（Prometheus）**
+  - 安装与部署（node-exporter / kube-state-metrics）
+  - 告警规则与 Alertmanager
+  - 采集配置与 relabel
+  - 存储与数据保留
+  - PromQL 常用查询
 
 - **资源管理**
   - 内存、CPU 配额和限制
@@ -176,6 +190,7 @@ print(result['answer'])
 
 - `ANTHROPIC_API_KEY` - Claude API 密钥（必需）
 - `K8S_DOCS_DIR` - 文档目录（可选，默认 `./data/docs`）
+- `K8S_AGENT_METRICS_PORT` - 设置后启动 Prometheus `/metrics` HTTP 服务（如 `8000`）
 
 ### 模型配置
 
@@ -190,6 +205,60 @@ print(result['answer'])
 - **检索速度**: < 100ms
 - **API 响应时间**: 1-5 秒（取决于网络）
 - **成本**: 约 $0.01-0.05 / 查询（Claude Sonnet）
+
+## 📊 Prometheus 监控
+
+### 启动 /metrics
+
+```bash
+export K8S_AGENT_METRICS_PORT=8000
+cd src
+python k8s_agent.py
+# 另一个终端：
+curl http://localhost:8000/metrics
+```
+
+### 暴露的指标
+
+| 指标 | 类型 | 说明 |
+|---|---|---|
+| `k8s_agent_queries_total{outcome}` | Counter | 问答总数，outcome=answered/refused/error |
+| `k8s_agent_query_duration_seconds` | Histogram | 单次问答总耗时 |
+| `k8s_agent_retrieval_duration_seconds` | Histogram | 本地向量检索耗时 |
+| `k8s_agent_llm_duration_seconds` | Histogram | Claude API 调用耗时 |
+| `k8s_agent_input_tokens_total` | Counter | 累计输入 token |
+| `k8s_agent_output_tokens_total` | Counter | 累计输出 token |
+| `k8s_agent_cost_usd_total` | Counter | 累计估算成本（美元） |
+| `k8s_agent_retrieved_docs` | Histogram | 每次检索返回的文档数 |
+
+### 部署监控栈（K8s 集群）
+
+```bash
+kubectl create ns monitoring
+kubectl apply -f deploy/
+```
+
+deploy/ 包含 Prometheus Server、node-exporter（节点指标）、kube-state-metrics（集群对象状态），`prometheus.yml` 已内置 `k8s-agent` job，给 agent Pod 打上注解即可被抓取：
+
+```yaml
+metadata:
+  annotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "8000"
+```
+
+### 常用查询示例
+
+```promql
+# 拒答率（知识库未命中比例）
+sum by (outcome) (rate(k8s_agent_queries_total[5m]))
+
+# 查询 P99 耗时
+histogram_quantile(0.99, rate(k8s_agent_query_duration_seconds_bucket[5m]))
+
+# 单次查询平均成本（美元）
+rate(k8s_agent_cost_usd_total[5m]) / rate(k8s_agent_queries_total[5m])
+```
 
 ## 🧪 测试
 

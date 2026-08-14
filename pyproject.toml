@@ -5,6 +5,7 @@ description = "Kubernetes 运维知识库问答 Agent"
 requires-python = ">=3.9"
 dependencies = [
     "anthropic>=0.29.0",
+    "prometheus-client>=0.20.0",
 ]
 
 [tool.setuptools]
