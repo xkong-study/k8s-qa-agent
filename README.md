@@ -1,12 +1,12 @@
 # K8s 运维知识库问答 Agent
 
-一个基于 Claude AI 的 Kubernetes 运维知识库问答系统，支持快速故障排查和知识查询。
+一个基于 DeepSeek AI 的 Kubernetes 运维知识库问答系统，支持快速故障排查和知识查询。
 
 ## 📋 特性
 
 - **77 篇官方 K8s 文档 + Prometheus 运维文档** - 涵盖集群管理、kubeadm、Dockershim 迁移、网络策略、Prometheus 监控
 - **本地向量检索** - 基于 TF-IDF 的无需 API key 的本地索引
-- **Claude AI 精准回答** - 基于检索文档的准确、结构化回答
+- **DeepSeek AI 精准回答** - 基于检索文档的准确、结构化回答
 - **交互式 CLI** - 实时问答，支持单句查询或对话模式
 - **离线可用** - 索引本地存储，网络故障时仍可查询
 - **Prometheus 监控** - 内置 /metrics 端点，暴露查询耗时、token 消耗、成本、拒答率等指标
@@ -17,13 +17,13 @@
 
 ```bash
 cd /Users/kongxiangrui/k8s-qa-agent
-pip install anthropic
+pip install openai
 ```
 
 ### 2. 设置 API Key
 
 ```bash
-export ANTHROPIC_API_KEY="your-api-key-here"
+export DEEPSEEK_API_KEY="your-api-key-here"
 ```
 
 ### 3. 初始化索引
@@ -117,7 +117,7 @@ k8s-qa-agent/
     ↓
 构建 Prompt（系统提示 + 检索文档 + 用户问题）
     ↓
-调用 Claude API
+调用 DeepSeek API
     ↓
 返回结构化答案 + 文档源引用
 ```
@@ -188,23 +188,22 @@ print(result['answer'])
 
 ### 环境变量
 
-- `ANTHROPIC_API_KEY` - Claude API 密钥（必需）
+- `DEEPSEEK_API_KEY` - DeepSeek API 密钥（必需）
 - `K8S_DOCS_DIR` - 文档目录（可选，默认 `./data/docs`）
 - `K8S_AGENT_METRICS_PORT` - 设置后启动 Prometheus `/metrics` HTTP 服务（如 `8000`）
 
 ### 模型配置
 
-编辑 `src/k8s_agent.py` 中的 `self.model` 行，选择不同的 Claude 模型：
-- `claude-3-5-sonnet-20241022` （推荐，平衡性能和成本）
-- `claude-3-opus-20250219` （更强推理能力）
-- `claude-3-haiku-20250307` （更快、更便宜）
+编辑 `src/k8s_agent.py` 中的 `self.model` 行，选择不同的 DeepSeek 模型：
+- `deepseek-chat` （推荐，通用对话，价格 $0.27/百万输入 token）
+- `deepseek-reasoner` （更强推理能力，适合复杂故障分析）
 
 ## 📈 性能指标
 
 - **索引大小**: 640 KB
 - **检索速度**: < 100ms
 - **API 响应时间**: 1-5 秒（取决于网络）
-- **成本**: 约 $0.01-0.05 / 查询（Claude Sonnet）
+- **成本**: 约 $0.001-0.005 / 查询（DeepSeek chat，约为 Claude 的 1/10）
 
 ## 📊 Prometheus 监控
 
@@ -279,6 +278,7 @@ python -m unittest discover -s ../tests -v
 - 索引中不包含敏感信息（密码、密钥等）
 - Claude API 调用使用 HTTPS 加密
 - 建议在生产环境使用 VPN/代理
+- 可在 `src/k8s_agent.py` 的 `DEEPSEEK_BASE_URL` 换成兼容 OpenAI 协议的代理地址
 
 ## 📞 反馈和改进
 

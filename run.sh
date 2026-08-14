@@ -11,16 +11,16 @@ if ! command -v python3 &> /dev/null; then
 fi
 
 # 检查 API Key
-if [ -z "$ANTHROPIC_API_KEY" ]; then
-    echo "⚠️  警告: 未设置 ANTHROPIC_API_KEY"
-    echo "请运行: export ANTHROPIC_API_KEY='your-key-here'"
+if [ -z "$DEEPSEEK_API_KEY" ]; then
+    echo "⚠️  警告: 未设置 DEEPSEEK_API_KEY"
+    echo "请运行: export DEEPSEEK_API_KEY='your-key-here'"
     exit 1
 fi
 
 # 安装依赖（如果需要）
-if ! python3 -c "import anthropic" 2>/dev/null; then
+if ! python3 -c "import openai" 2>/dev/null; then
     echo "📦 安装依赖..."
-    pip install anthropic
+    pip install openai
 fi
 
 # 运行 Agent

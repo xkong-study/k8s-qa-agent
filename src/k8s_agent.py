@@ -4,21 +4,23 @@ import os
 import time
 from pathlib import Path
 from typing import List, Dict
-import anthropic
+from openai import OpenAI
 from vector_store import SimpleVectorStore
 from metrics import AgentMetrics
 
 REFUSED_MARKER = "文档中未找到相关信息"
 
+DEEPSEEK_BASE_URL = "https://api.deepseek.com"
+
 
 class K8sQAAgent:
-    """K8s 运维问答 Agent - 使用 Claude API"""
+    """K8s 运维问答 Agent - 使用 DeepSeek API"""
 
     def __init__(self, api_key: str = None, index_path: str = None, metrics: AgentMetrics = None):
-        self.api_key = api_key or os.getenv("ANTHROPIC_API_KEY")
-        self.client = anthropic.Anthropic(api_key=self.api_key)
+        self.api_key = api_key or os.getenv("DEEPSEEK_API_KEY")
+        self.client = OpenAI(api_key=self.api_key, base_url=DEEPSEEK_BASE_URL)
         self.vector_store = SimpleVectorStore(index_path)
-        self.model = "claude-3-5-sonnet-20241022"
+        self.model = "deepseek-chat"
         self.metrics = metrics
 
     def initialize_index(self, doc_dir: str):
@@ -86,14 +88,16 @@ class K8sQAAgent:
 
 如果文档中没有相关内容，请说"文档中未找到相关信息"。"""
 
-        # 调用 Claude API
+        # 调用 DeepSeek API
         llm_start = time.perf_counter()
         try:
-            response = self.client.messages.create(
+            response = self.client.chat.completions.create(
                 model=self.model,
                 max_tokens=2048,
-                system=system_prompt,
-                messages=[{"role": "user", "content": user_message}],
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_message},
+                ],
             )
         except Exception:
             if self.metrics:
@@ -101,7 +105,7 @@ class K8sQAAgent:
             raise
         llm_cost = time.perf_counter() - llm_start
 
-        answer = response.content[0].text
+        answer = response.choices[0].message.content
         outcome = "refused" if REFUSED_MARKER in answer else "answered"
         retrieved = len(self.vector_store.search(question))
 
@@ -110,8 +114,8 @@ class K8sQAAgent:
             self.metrics.retrieved_docs.observe(retrieved)
             self.metrics.record_query(
                 elapsed=time.perf_counter() - start,
-                input_tokens=response.usage.input_tokens,
-                output_tokens=response.usage.output_tokens,
+                input_tokens=response.usage.prompt_tokens,
+                output_tokens=response.usage.completion_tokens,
                 outcome=outcome,
             )
 
@@ -122,8 +126,8 @@ class K8sQAAgent:
             "model": self.model,
             "outcome": outcome,
             "usage": {
-                "input_tokens": response.usage.input_tokens,
-                "output_tokens": response.usage.output_tokens,
+                "input_tokens": response.usage.prompt_tokens,
+                "output_tokens": response.usage.completion_tokens,
             },
         }
 

@@ -2,8 +2,8 @@
 
 from prometheus_client import Counter, Histogram, start_http_server
 
-INPUT_PRICE_PER_M = 3.0
-OUTPUT_PRICE_PER_M = 15.0
+INPUT_PRICE_PER_M = 0.27
+OUTPUT_PRICE_PER_M = 1.10
 
 
 class AgentMetrics:
