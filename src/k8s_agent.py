@@ -1,0 +1,154 @@
+"""K8s 运维知识库问答 Agent"""
+
+import os
+from pathlib import Path
+from typing import List, Dict
+import anthropic
+from vector_store import SimpleVectorStore
+
+
+class K8sQAAgent:
+    """K8s 运维问答 Agent - 使用 Claude API"""
+
+    def __init__(self, api_key: str = None, index_path: str = None):
+        self.api_key = api_key or os.getenv("ANTHROPIC_API_KEY")
+        self.client = anthropic.Anthropic(api_key=self.api_key)
+        self.vector_store = SimpleVectorStore(index_path)
+        self.model = "claude-3-5-sonnet-20241022"
+
+    def initialize_index(self, doc_dir: str):
+        """从目录初始化文档索引"""
+        doc_path = Path(doc_dir)
+        doc_files = list(doc_path.glob("*.md"))
+
+        if not doc_files:
+            print(f"⚠️  {doc_dir} 中未找到 .md 文件")
+            return False
+
+        self.vector_store.add_documents([str(f) for f in doc_files], reset=True)
+        return True
+
+    def _build_context(self, query: str, k: int = 3) -> str:
+        """根据问题检索相关文档"""
+        results = self.vector_store.search(query, k=k)
+
+        if not results:
+            return ""
+
+        context = "## 相关文档\n\n"
+        for i, result in enumerate(results, 1):
+            context += f"### 文档 {i}: {result['title']}\n"
+            context += f"来源: {result['source']}\n"
+            context += f"相似度: {result['score']:.2%}\n\n"
+            context += f"{result['content']}\n\n---\n\n"
+
+        return context
+
+    def query(self, question: str, verbose: bool = False) -> Dict:
+        """查询问答"""
+        # 检索相关文档
+        context = self._build_context(question, k=3)
+
+        if verbose:
+            print(f"\n📚 检索到的相关文档:\n{context[:300]}...\n")
+
+        # 构建 prompt
+        system_prompt = """你是一个 Kubernetes 运维知识库专家。
+你的职责是：
+1. 根据提供的文档内容准确回答问题
+2. 只使用文档中的信息回答，不编造内容
+3. 如果文档中没有答案，清楚地说明
+4. 对复杂问题提供分步骤的解决方案
+5. 在回答末尾引用相关文档源
+
+回答风格：
+- 简洁、结构化
+- 对于故障排查类问题，给出具体命令和步骤
+- 对于概念类问题，解释原理并给出实例"""
+
+        user_message = f"""请根据以下文档回答问题：
+
+{context}
+
+用户问题: {question}
+
+如果文档中没有相关内容，请说"文档中未找到相关信息"。"""
+
+        # 调用 Claude API
+        response = self.client.messages.create(
+            model=self.model,
+            max_tokens=2048,
+            system=system_prompt,
+            messages=[{"role": "user", "content": user_message}],
+        )
+
+        answer = response.content[0].text
+
+        return {
+            "question": question,
+            "answer": answer,
+            "retrieved_docs": len(self.vector_store.search(question)),
+            "model": self.model,
+            "usage": {
+                "input_tokens": response.usage.input_tokens,
+                "output_tokens": response.usage.output_tokens,
+            },
+        }
+
+    def chat(self):
+        """交互式聊天模式"""
+        print("\n🚀 K8s 运维知识库问答 Agent")
+        print("=" * 50)
+        print("输入问题来提问（输入 'exit' 退出）\n")
+
+        while True:
+            try:
+                question = input("你: ").strip()
+                if question.lower() == "exit":
+                    print("再见！")
+                    break
+                if not question:
+                    continue
+
+                result = self.query(question)
+                print(f"\n🤖 Agent: {result['answer']}\n")
+                print(f"📊 Usage: {result['usage']['input_tokens']} → {result['usage']['output_tokens']} tokens\n")
+
+            except KeyboardInterrupt:
+                print("\n再见！")
+                break
+            except Exception as e:
+                print(f"❌ 错误: {e}")
+
+
+def main():
+    """主程序"""
+    import sys
+
+    # 初始化 Agent
+    agent = K8sQAAgent()
+
+    # 初始化文档索引
+    doc_dir = "./data/docs"
+    if not Path(doc_dir).exists():
+        print(f"❌ 文档目录不存在: {doc_dir}")
+        sys.exit(1)
+
+    print("📖 初始化文档索引...")
+    if not agent.initialize_index(doc_dir):
+        sys.exit(1)
+
+    # 处理命令行参数
+    if len(sys.argv) > 1:
+        # 单个查询模式
+        question = " ".join(sys.argv[1:])
+        print(f"\n❓ 问题: {question}\n")
+        result = agent.query(question, verbose=True)
+        print(f"\n✅ 回答:\n{result['answer']}\n")
+    else:
+        # 交互式模式
+        agent.chat()
+
+
+if __name__ == "__main__":
+    main()
