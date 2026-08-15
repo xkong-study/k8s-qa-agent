@@ -171,8 +171,8 @@ def main():
     agent = K8sQAAgent(metrics=metrics)
 
     # 初始化文档索引
-    doc_dir = "./data/docs"
-    if not Path(doc_dir).exists():
+    doc_dir = Path(__file__).resolve().parent.parent / "data" / "docs"
+    if not doc_dir.exists():
         print(f"❌ 文档目录不存在: {doc_dir}")
         sys.exit(1)
 
