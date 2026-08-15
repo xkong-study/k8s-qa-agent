@@ -1,0 +1,109 @@
+{
+  "uid": "k8s-agent-dashboard",
+  "title": "K8s QA Agent 监控",
+  "tags": ["k8s-agent"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "time": { "from": "now-15m", "to": "now" },
+  "templating": {
+    "list": [
+      {
+        "name": "job",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "cfv6bfugw9b0ga" },
+        "query": "label_values(k8s_agent_queries_total, job)",
+        "current": { "selected": true, "text": ["k8s-agent"], "value": ["k8s-agent"] },
+        "multi": true
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "查询速率（按结果）",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "cfv6bfugw9b0ga" },
+      "targets": [
+        { "expr": "sum by (outcome) (rate(k8s_agent_queries_total{job=~\"$job\"}[5m]))", "legendFormat": "{{outcome}}", "refId": "A" }
+      ],
+      "fieldConfig": {
+        "defaults": { "custom": { "drawStyle": "line" }, "unit": "reqps" }
+      }
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "查询耗时（执行链路分解）",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "cfv6bfugw9b0ga" },
+      "targets": [
+        { "expr": "histogram_quantile(0.95, sum by (le) (rate(k8s_agent_query_duration_seconds_bucket{job=~\"$job\"}[5m])))", "legendFormat": "总耗时 P95", "refId": "A" },
+        { "expr": "histogram_quantile(0.95, sum by (le) (rate(k8s_agent_llm_duration_seconds_bucket{job=~\"$job\"}[5m])))", "legendFormat": "LLM 耗时 P95", "refId": "B" },
+        { "expr": "histogram_quantile(0.95, sum by (le) (rate(k8s_agent_retrieval_duration_seconds_bucket{job=~\"$job\"}[5m])))", "legendFormat": "检索耗时 P95", "refId": "C" }
+      ],
+      "fieldConfig": { "defaults": { "custom": { "drawStyle": "line" }, "unit": "s" } }
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "进程资源",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "datasource": { "type": "prometheus", "uid": "cfv6bfugw9b0ga" },
+      "targets": [
+        { "expr": "k8s_agent_process_resident_memory_bytes{job=~\"$job\"}", "legendFormat": "内存 RSS", "refId": "A" },
+        { "expr": "rate(k8s_agent_process_cpu_seconds_total{job=~\"$job\"}[5m])", "legendFormat": "CPU", "refId": "B" }
+      ],
+      "fieldConfig": { "defaults": { "custom": { "drawStyle": "line" }, "unit": "bytes" } }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Token 使用",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "datasource": { "type": "prometheus", "uid": "cfv6bfugw9b0ga" },
+      "targets": [
+        { "expr": "rate(k8s_agent_input_tokens_total{job=~\"$job\"}[5m])", "legendFormat": "输入/秒", "refId": "A" },
+        { "expr": "rate(k8s_agent_output_tokens_total{job=~\"$job\"}[5m])", "legendFormat": "输出/秒", "refId": "B" }
+      ],
+      "fieldConfig": { "defaults": { "custom": { "drawStyle": "line" }, "unit": "short" } }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "每次查询 Token 分布",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
+      "datasource": { "type": "prometheus", "uid": "cfv6bfugw9b0ga" },
+      "targets": [
+        { "expr": "histogram_quantile(0.95, sum by (le) (rate(k8s_agent_tokens_per_query_bucket{type=\"input\",job=~\"$job\"}[5m])))", "legendFormat": "输入 P95", "refId": "A" },
+        { "expr": "histogram_quantile(0.95, sum by (le) (rate(k8s_agent_tokens_per_query_bucket{type=\"output\",job=~\"$job\"}[5m])))", "legendFormat": "输出 P95", "refId": "B" }
+      ],
+      "fieldConfig": { "defaults": { "custom": { "drawStyle": "line" }, "unit": "short" } }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "检索返回文档数",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
+      "datasource": { "type": "prometheus", "uid": "cfv6bfugw9b0ga" },
+      "targets": [
+        { "expr": "histogram_quantile(0.95, sum by (le) (rate(k8s_agent_retrieved_docs_bucket{job=~\"$job\"}[5m])))", "legendFormat": "文档数 P95", "refId": "A" },
+        { "expr": "rate(k8s_agent_retrieved_docs_count{job=~\"$job\"}[5m])", "legendFormat": "查询速率", "refId": "B" }
+      ],
+      "fieldConfig": { "defaults": { "custom": { "drawStyle": "line" }, "unit": "short" } }
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "成本",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 24 },
+      "datasource": { "type": "prometheus", "uid": "cfv6bfugw9b0ga" },
+      "targets": [
+        { "expr": "rate(k8s_agent_cost_usd_total{job=~\"$job\"}[5m])", "legendFormat": "$/min", "refId": "A" }
+      ],
+      "fieldConfig": { "defaults": { "custom": { "drawStyle": "line" }, "unit": "currencyUSD" } }
+    }
+  ]
+}

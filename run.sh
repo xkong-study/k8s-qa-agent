@@ -23,6 +23,11 @@ if ! python3 -c "import openai" 2>/dev/null; then
     pip install openai
 fi
 
+if ! python3 -c "import prometheus_client" 2>/dev/null; then
+    echo "📦 安装依赖..."
+    pip install prometheus-client
+fi
+
 # 运行 Agent
 cd src
 python3 k8s_agent.py "$@"
